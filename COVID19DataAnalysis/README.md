@@ -1,5 +1,15 @@
 # COVID Data Analysis 
 ![Chart](as.png)
+
+## Run it
+
+```bash
+pip install -r requirements.txt
+python main.py
+```
+
+It prints the average daily increase and redraws the chart.
+
 ## Import the necessary module
 
 ```python
@@ -7,7 +17,7 @@ import pandas as pd
 import matplotlib.pyplot as plt
 ```
 
-## Reading the dataset and india map
+## Reading the dataset
 
 ```python
 df = pd.read_csv('Covid19 India (Jan 20 - Mar 20).csv')
@@ -42,14 +52,15 @@ df.isnull().sum()
 
 ```python
 df1 = df.drop(columns=['Sno', 'State/UnionTerritory']).groupby(by=['Date'], sort=False, as_index=False)
-df1 = df1.sum()
+df1 = df1.sum(numeric_only=True)
 df1.head()
 ```
 
 ## Adding new columns to existing dataset
 
 ```python
-df1['Total_cases'] = df1.sum(axis=1)
+# The confirmed columns already include people who were later cured or died
+df1['Total_cases'] = df1['ConfirmedIndianNational'] + df1['ConfirmedForeignNational']
 df1.tail()
 ```
 
@@ -66,7 +77,8 @@ for i in range(start_date, end_date):
     daily_rate = ((next_day_cases - current_day_cases) / current_day_cases)
     rate_of_change = rate_of_change + daily_rate
 
-rate_of_change = (end_date - start_date) / rate_of_change
+rate_of_change = rate_of_change / (end_date - start_date)
+print(f"Average daily increase, 4 to 21 March 2020: {rate_of_change:.1%}")
 ```
 
 ## Trend Analysis grouped by citizen's residence
@@ -74,12 +86,13 @@ rate_of_change = (end_date - start_date) / rate_of_change
 ```python
 size = (16, 10)
 fig, ax = plt.subplots(figsize = size)
-ax = plt.plot(df1['Date'], df1['Total_cases'])
+ax = plt.plot(df1['Date'], df1['Total_cases'], label = "Total")
 ax = plt.plot(df1['Date'], df1['ConfirmedIndianNational'], label = "Local Citizen")
-ax = plt.plot(df1['Date'], df1['ConfirmedForeignNational'], label = "NRI")
+ax = plt.plot(df1['Date'], df1['ConfirmedForeignNational'], label = "Foreign National")
 plt.xticks(rotation = 90)
 plt.xlabel('Date', fontsize = 10)
 plt.ylabel('Total Cases', fontsize = 10)
+plt.legend()
 ```
 
 Reference:
