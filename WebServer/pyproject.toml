@@ -1,7 +1,7 @@
 [project]
 name = "webserver"
 version = "0.1.0"
-description = "Add your description here"
+description = "A web server built on Python's socket library"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = []

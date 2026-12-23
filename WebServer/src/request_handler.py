@@ -1,12 +1,15 @@
 import os
 import mimetypes
 import logging
-from pathlib import Path
+from urllib.parse import unquote
 from .response import HttpResponse
-from .request import HttpRequest
+
+# Files are served from here unless another folder is given
+DEFAULT_ROOT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "public")
+
 
 class RequestHandler:
-    def __init__(self, document_root="public", routes=None):
+    def __init__(self, document_root=DEFAULT_ROOT, routes=None):
         self.document_root = document_root
         self.routes = routes or {}  # Dictionary mapping paths to handler functions
         self.logger = logging.getLogger('request_handler')
@@ -18,21 +21,19 @@ class RequestHandler:
         """Main entry point for handling an HTTP request"""
         try:
             # Log the request
-            self.logger.info(f"{request.method} {request.path} HTTP/{request.version}")
+            self.logger.info(f"{request.method} {request.path} {request.protocol}")
             
             # Check if we have a registered route handler
-            if self.routes and request.path in self.routes:
-                print('routesss')
-                handler = self.routes[request.path]
-                return handler(request)
+            if request.path in self.routes:
+                return self.routes[request.path](request)
             
             # If no specific route, try to serve a file
+            if request.method not in ("GET", "HEAD"):
+                return HttpResponse(405).with_text("405 Method Not Allowed").with_header("Allow", "GET, HEAD")
             return self._serve_file(request)
         except Exception as e:
             self.logger.error(f"Error handling request: {e}")
-            return HttpResponse(500, "Internal Server Error", 
-                               {"Content-Type": "text/plain"}, 
-                               "500 Internal Server Error")
+            return HttpResponse(500).with_text("500 Internal Server Error")
                 
     def _serve_file(self, request):
         """Serve a static file"""
@@ -40,58 +41,33 @@ class RequestHandler:
         target_path = self._normalize_path(request.path)
         
         # Check if file exists
-        if not os.path.exists(target_path) or not os.path.isfile(target_path):
-            return HttpResponse(404, "Not Found", 
-                               {"Content-Type": "text/plain"}, 
-                               "404 Not Found")
+        if target_path is None or not os.path.isfile(target_path):
+            return HttpResponse(404).with_text("404 Not Found")
         
         # Determine content type
         content_type, encoding = mimetypes.guess_type(target_path)
-        if content_type is None:
+        if content_type is None or encoding:
             content_type = "application/octet-stream"
             
-        # Read file content
-        try:
-            with open(target_path, 'rb') as f:
-                content = f.read()
-                
-            # Return success response with file content
-            headers = {
-                "Content-Type": content_type,
-                "Content-Length": str(len(content))
-            }
-            
-            return HttpResponse(200, "OK", headers, content)
-        except IOError as e:
-            self.logger.error(f"Error reading file {target_path}: {e}")
-            return HttpResponse(500, "Internal Server Error",
-                               {"Content-Type": "text/plain"},
-                               "500 Internal Server Error")
+        with open(target_path, 'rb') as f:
+            return HttpResponse(200).with_content(f.read(), content_type)
     
     def _normalize_path(self, path):
-        """Convert URL path to file system path, preventing traversal attacks"""
-        # Remove query string if present
-        if '?' in path:
-            path = path.split('?', 1)[0]
-            
-        # Convert URL path to filesystem path
-        if path == '/':
-            path = '/index.html'  # Default document
-            
-        # Ensure path starts with / and remove any ../ components
-        path = os.path.normpath('/' + path.lstrip('/'))
+        """Convert URL path to file system path. Returns None for anything outside the document root."""
+        # Remove the query string, then decode escapes such as %20.
+        # Decoding comes before the checks, so an escaped ../ is caught too.
+        path = unquote(path.split('?', 1)[0])
+        if '\0' in path:
+            return None
+        if path.endswith('/'):
+            path += 'index.html'  # Default document
         
-        # Join with document root to get absolute path
-        full_path = os.path.join(self.document_root, path.lstrip('/'))
+        # realpath also follows symbolic links that point outside the root
+        root_path = os.path.realpath(self.document_root)
+        full_path = os.path.realpath(os.path.join(root_path, path.lstrip('/')))
         
-        # Final security check to ensure we're still within document root
-        root_path = os.path.abspath(self.document_root)
-        full_path = os.path.abspath(full_path)
-        
-        if not full_path.startswith(root_path):
-            # Attempt to access file outside document root
-            return os.path.join(self.document_root, 'index.html')
-            
+        if os.path.commonpath([root_path, full_path]) != root_path:
+            return None
         return full_path
     
     def register_route(self, path, handler_func):

@@ -1,17 +1,15 @@
 from .socket_manager import SocketManager
 from .request_handler import RequestHandler
-from .request import HttpRequest
-from .response import HttpResponse
 from src.utils.logger import Logger
 
 
 class WebServer:
     def __init__(self, host="127.0.0.1", port=8080, connection_timeout=30):
         self.logger = Logger("web_server")
-        self.socket_manager = SocketManager(
-            host, port, backlog=5, connection_timeout=connection_timeout
-        )
         self.request_handler = RequestHandler()
+        self.socket_manager = SocketManager(
+            self.request_handler, host, port, backlog=5, connection_timeout=connection_timeout
+        )
         self.running = False
 
     def start(self):

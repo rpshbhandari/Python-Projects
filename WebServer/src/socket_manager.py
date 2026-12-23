@@ -1,14 +1,21 @@
 import socket
 import selectors
 import time
-import queue
-from collections import defaultdict
+from src.request import BadRequest, HttpRequest
 from src.response import HttpResponse
 from src.utils.logger import Logger
 
 
+MAX_REQUEST_SIZE = 1024 * 1024  # 1 MB
+
+
+class RequestTooLarge(Exception):
+    """The request is larger than MAX_REQUEST_SIZE."""
+
+
 class SocketManager:
-    def __init__(self, host="127.0.0.1", port=8080, backlog=5, connection_timeout=30):
+    def __init__(self, request_handler, host="127.0.0.1", port=8080, backlog=5, connection_timeout=30):
+        self.request_handler = request_handler
         self.host = host
         self.port = port
         self.backlog = backlog
@@ -20,10 +27,8 @@ class SocketManager:
         # New attributes for improved selector usage
         self.connection_timeout = connection_timeout  # Timeout in seconds
         self.client_last_activity = {}  # Track when clients were last active
-        self.outgoing_data = defaultdict(
-            queue.Queue
-        )  # Queued data to be sent to clients
-        self.request_queue = queue.Queue(maxsize=100)  # Queue for pending requests
+        self.incoming_data = {}  # Bytes received so far, per client
+        self.outgoing_data = {}  # Bytes still to be sent, per client
 
     def initialize(self):
         """Create and configure the server socket."""
@@ -85,57 +90,14 @@ class SocketManager:
 
         # Track the client's last activity time
         self.client_last_activity[client_socket] = time.time()
+        self.incoming_data[client_socket] = b""
 
         # Register client socket with the selector for READ events initially
         self.selector.register(
-            client_socket, selectors.EVENT_READ, self._handle_client_data
+            client_socket, selectors.EVENT_READ, self._handle_client_io
         )
 
         return client_socket, addr
-
-    def _handle_client_data(self, sock, mask):
-        """Handle client data, parse request and send response."""
-        try:
-            # Update the client's last activity time
-            self.client_last_activity[sock] = time.time()
-
-            data = sock.recv(4096)
-
-            if data:
-                # Process the received data
-                from src.request import HttpRequest
-
-                # Parse the HTTP request (for logging/debugging purposes)
-                HttpRequest.create_http_request(data=data)
-
-                # Create a response (this could be processed more thoroughly)
-                response = HttpResponse()
-                response_data = response.with_text("hello").build()
-
-                # Ensure response is bytes
-                if isinstance(response_data, str):
-                    response_data = response_data.encode("utf-8")
-
-                # Queue the response data for sending
-                self.outgoing_data[sock].put(response_data)
-
-                # Update the selector to also monitor for WRITE events
-                self.selector.modify(
-                    sock,
-                    selectors.EVENT_READ | selectors.EVENT_WRITE,
-                    self._handle_client_io,
-                )
-
-                return data
-            else:
-                # No data means client closed connection
-                self.logger.info("Client disconnected")
-                self._close_connection(sock)
-
-        except Exception as e:
-            self.logger.error(f"Error handling client data: {e}")
-            self._close_connection(sock)
-            return None
 
     def _close_connection(self, client_socket):
         """Close a client connection and clean up related resources."""
@@ -144,11 +106,9 @@ class SocketManager:
             self.selector.unregister(client_socket)
 
             # Clean up related data structures
-            if client_socket in self.client_last_activity:
-                del self.client_last_activity[client_socket]
-
-            if client_socket in self.outgoing_data:
-                del self.outgoing_data[client_socket]
+            self.client_last_activity.pop(client_socket, None)
+            self.incoming_data.pop(client_socket, None)
+            self.outgoing_data.pop(client_socket, None)
         except Exception as e:
             self.logger.error(f"Error during connection cleanup: {e}")
 
@@ -158,95 +118,81 @@ class SocketManager:
         except Exception as e:
             self.logger.error(f"Error closing socket: {e}")
 
-    def send_response(self, client_socket, response_data):
-        """Send data to the client."""
+    def _handle_client_io(self, sock, mask):
+        """Read the request, or continue sending the response."""
         try:
-            # Ensure we always send bytes, not strings
-            if isinstance(response_data, str):
-                response_data = response_data.encode("utf-8")
+            # Update the client's last activity time
+            self.client_last_activity[sock] = time.time()
 
-            client_socket.sendall(response_data)
-            return True
+            if mask & selectors.EVENT_READ:
+                self._read_request(sock)
+            else:
+                self._write_response(sock)
         except Exception as e:
-            self.logger.error(f"Error sending response: {e}")
-            self._close_connection(client_socket)
+            self.logger.error(f"Error handling client: {e}")
+            self._close_connection(sock)
+
+    def _read_request(self, sock):
+        """Collect data until the request is complete, then prepare the response."""
+        data = sock.recv(4096)
+        if not data:
+            # No data means client closed connection
+            self.logger.info("Client disconnected")
+            self._close_connection(sock)
+            return
+
+        self.incoming_data[sock] += data
+        head_only = False
+        try:
+            if not self._is_complete(self.incoming_data[sock]):
+                return
+            request = HttpRequest.create_http_request(self.incoming_data[sock])
+            head_only = request.method == "HEAD"
+            response = self.request_handler.handle_request(request)
+        except RequestTooLarge:
+            response = HttpResponse(413).with_text("413 Content Too Large")
+        except BadRequest as e:
+            self.logger.warning(f"Bad request: {e}")
+            response = HttpResponse(400).with_text("400 Bad Request")
+
+        response_data = response.build()
+        if isinstance(response_data, str):
+            response_data = response_data.encode("utf-8")
+        if head_only:
+            response_data = response_data.partition(b"\r\n\r\n")[0] + b"\r\n\r\n"
+
+        # From here on we only wait until the socket can take the response
+        self.outgoing_data[sock] = response_data
+        self.selector.modify(sock, selectors.EVENT_WRITE, self._handle_client_io)
+
+    @staticmethod
+    def _is_complete(data):
+        """Check whether the headers and the whole body have arrived."""
+        if len(data) > MAX_REQUEST_SIZE:
+            raise RequestTooLarge()
+
+        head, separator, body = data.partition(b"\r\n\r\n")
+        if not separator:
             return False
 
-    def run_event_loop(self, callback):
-        """Run the event loop, calling callback with client data."""
-        while True:
-            events = self.selector.select()
-            for key, mask in events:
-                print(key, mask)
-                callback_function = key.data
-                client_socket = key.fileobj
-                callback_function(client_socket)
+        for line in head.split(b"\r\n")[1:]:
+            name, _, value = line.partition(b":")
+            if name.strip().lower() == b"content-length":
+                if not value.strip().isdigit():
+                    raise BadRequest("Invalid Content-Length")
+                length = int(value)
+                if length > MAX_REQUEST_SIZE:
+                    raise RequestTooLarge()
+                return len(body) >= length
+        return True
 
-    def _handle_client_io(self, sock, mask):
-        """Handle both reading from and writing to client sockets based on events."""
-        # Update the client's last activity time
-        self.client_last_activity[sock] = time.time()
-
-        # Handle read events
-        if mask & selectors.EVENT_READ:
-            try:
-                data = sock.recv(4096)
-
-                if data:
-                    # Process received data
-                    from src.request import HttpRequest
-
-                    # Parse the HTTP request
-                    HttpRequest.create_http_request(data=data)
-
-                    # Create and queue a response
-                    response = HttpResponse()
-                    response_data = response.with_text(
-                        "hello from improved selector"
-                    ).build()
-
-                    # Ensure response is bytes
-                    if isinstance(response_data, str):
-                        response_data = response_data.encode("utf-8")
-
-                    # Queue the response data for sending
-                    self.outgoing_data[sock].put(response_data)
-                else:
-                    # No data means client closed connection
-                    self.logger.info("Client disconnected")
-                    self._close_connection(sock)
-                    return
-            except Exception as e:
-                self.logger.error(f"Error handling client data: {e}")
-                self._close_connection(sock)
-                return
-
-        # Handle write events
-        if mask & selectors.EVENT_WRITE:
-            try:
-                # Check if we have data to send for this client
-                if not self.outgoing_data[sock].empty():
-                    data_to_send = self.outgoing_data[sock].get()
-                    bytes_sent = sock.send(data_to_send)
-
-                    # If we couldn't send all data at once, queue the remainder
-                    if bytes_sent < len(data_to_send):
-                        remaining_data = data_to_send[bytes_sent:]
-                        self.outgoing_data[sock].put(remaining_data)
-                    else:
-                        self.logger.info(
-                            f"Successfully sent {bytes_sent} bytes to client"
-                        )
-
-                        # If this is an HTTP response, we can close the connection
-                        # or reset to just listen for new requests (READ only)
-                        if self.outgoing_data[sock].empty():
-                            self.selector.modify(
-                                sock, selectors.EVENT_READ, self._handle_client_io
-                            )
-            except Exception as e:
-                self.logger.error(f"Error sending data to client: {e}")
-                self._close_connection(sock)
+    def _write_response(self, sock):
+        """Send as much as the socket takes. Close the connection after the last byte."""
+        sent = sock.send(self.outgoing_data[sock])
+        self.outgoing_data[sock] = self.outgoing_data[sock][sent:]
+        if not self.outgoing_data[sock]:
+            # Every response says "Connection: close"
+            self._close_connection(sock)
 
     def _cleanup_idle_connections(self):
         """Close connections that have been idle for too long."""

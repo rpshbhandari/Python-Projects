@@ -1,3 +1,7 @@
+class BadRequest(ValueError):
+    """The client sent something that is not a valid HTTP request."""
+
+
 class HttpRequest:
     def __init__(self, method, path, protocol, headers, data=None):
         self.method = method
@@ -8,34 +12,32 @@ class HttpRequest:
 
     @classmethod
     def parse(cls, raw_request):
-        # Parse the raw HTTP request
-        # First, ensure we're working with a string
+        # First, ensure we're working with a string.
+        # latin-1 keeps every byte as it is, so a binary body cannot fail here.
         if isinstance(raw_request, bytes):
-            raw_request = raw_request.decode("utf-8")
+            raw_request = raw_request.decode("latin-1")
 
-        # Split the request into lines
-        lines = raw_request.strip().split("\n")
+        # An empty line separates the headers from the body
+        head, _, body = raw_request.replace("\r\n", "\n").lstrip("\n").partition("\n\n")
+        lines = head.split("\n")
 
         # Parse the request line (first line)
-        if lines:
-            method, path, protocol = lines[0].split()
-        else:
-            method, path, protocol = "", "", ""
+        parts = lines[0].split()
+        if len(parts) != 3 or not parts[2].startswith("HTTP/"):
+            raise BadRequest(f"Invalid request line: {lines[0][:100]!r}")
+        method, path, protocol = parts
 
         # Parse headers
         headers = {}
-        i = 1
-        while i < len(lines) and lines[i]:
-            key, value = lines[i].split(":", 1)
+        for line in lines[1:]:
+            if not line:
+                continue
+            key, colon, value = line.partition(":")
+            if not colon:
+                raise BadRequest(f"Invalid header: {line[:100]!r}")
             headers[key.strip()] = value.strip()
-            i += 1
 
-        # Parse body if any
-        data = None
-        if i < len(lines) - 1:
-            data = "\n".join(lines[i + 1 :])
-
-        return method, path, protocol, headers, data
+        return method, path, protocol, headers, body or None
 
     @classmethod
     def create_http_request(cls, data):
