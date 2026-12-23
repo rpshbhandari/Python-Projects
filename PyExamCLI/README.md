@@ -55,15 +55,23 @@
     python main.py
     ```
 
-2. Register or log in via the prompts.
+    The first start asks you to choose a password for the `admin` user.
+
+2. Register or log in via the prompts. The admin adds exams under Exam Management.
 
 3. After logging in, you can:
 
     - Take exams
-    - View results
+    - See your result at the end of each exam
     - Navigate easily using CLI options
 
-4. Use the `help` command to see available commands and actions.
+Updating users and exams, and looking up earlier results, are in the admin menu but not built yet.
+
+## Tests
+
+```bash
+python -m unittest discover tests
+```
 
 ## Design Architecture
 
@@ -170,13 +178,6 @@ classDiagram
         +get_exam_duration()
     }
 
-    %% Authentication Classes
-    class Auth {
-        -user: User
-        -_password_hash: str
-        +check_password(stored_hash)
-        +_hash_password(password)
-    }
 
     %% Database Classes
     class Database {
@@ -228,8 +229,6 @@ classDiagram
     AuthManager o-- User : stores current
     AuthManager --> Logger : uses
     
-    Auth --> User : authenticates
-    
     UserManager --> DatabaseManager : uses
     UserManager --> User : creates
     
@@ -264,8 +263,6 @@ flowchart TD
    ADMIN_MENU_OPTIONS -->|6| EXIT_OPTIONS
    ADMIN_MENU_OPTIONS -->|7| EXIT_APPLICATION_OPTIONS
 ```
-
-### Database Schema
 
 ## Contributing
 

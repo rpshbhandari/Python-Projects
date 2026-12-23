@@ -52,7 +52,7 @@ if __name__ == "__main__":
         date="2023-10-01",
         duration=120,
         questions_count=50,
-        created_by=User(username="admin", password_hash="admin123"),
+        created_by=User(username="admin", password_hash=""),
     )
     print(exam)
     print(exam.to_dict())
