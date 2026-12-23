@@ -14,13 +14,13 @@
     </div>
 
     <div class="mt-4">
-        <a href="{% url 'exams:start_exam' exam.pk %}" class="btn btn-lg btn-success" {% if exam.start_time > now %} disabled {% endif %}>
-            {% if exam.start_time > now %}
-                Exam not started yet
-            {% else %}
-                Start Exam
-            {% endif %}
-        </a>
+        {% if not exam.has_started %}
+            <button type="button" class="btn btn-lg btn-success" disabled>Exam not started yet</button>
+        {% elif exam.has_ended %}
+            <a href="{% url 'exams:exam_results' exam.pk %}" class="btn btn-lg btn-secondary">View Results</a>
+        {% else %}
+            <a href="{% url 'exams:start_exam' exam.pk %}" class="btn btn-lg btn-success">Start Exam</a>
+        {% endif %}
     </div>
 </div>
 {% endblock %}

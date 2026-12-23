@@ -1,0 +1,16 @@
+{% extends 'core/base.html' %}
+
+{% block title %}Results{% endblock %}
+
+{% block content %}
+<div class="container mt-4">
+    <h2>Results: {{ exam.title }}</h2>
+    {% if attempt %}
+        <p class="lead">Your score: <strong>{{ attempt.score }}%</strong></p>
+        <p>Finished: {{ attempt.end_time|date:"F j, Y, g:i a" }}</p>
+    {% else %}
+        <p>You have not finished this exam.</p>
+    {% endif %}
+    <a href="{% url 'exams:exam_list' %}" class="btn btn-primary">Back to Exams</a>
+</div>
+{% endblock %}
