@@ -7,11 +7,22 @@ logging.basicConfig(
     level=logging.INFO,
     format='%(asctime)s - %(name)s - %(levelname)s - %(message)s',
     handlers=[
-        logging.FileHandler("search_pan.log"),  # Log to a file named ird.log
-        # logging.StreamHandler()  # Log to the console
+        logging.FileHandler("search_pan.log"),  # Log to a file named search_pan.log
+        logging.StreamHandler()  # Log to the console
     ]
 )
 logger = logging.getLogger(__name__)
+
+TIMEOUT_SECONDS = 30
+
+
+def _json_list(text: str) -> list:
+    """Parse the list in a response: everything from the first "[" to the last "]"."""
+    start, end = text.find("["), text.rfind("]")
+    if start == -1 or end < start:
+        raise ValueError("No list found in the response.")
+    return json.loads(text[start:end + 1])
+
 
 #main class
 class IRD():
@@ -30,7 +41,7 @@ class IRD():
     def _get_captcha_and_cookie(self) -> Tuple[str, int, Dict[str, str]]:
 
         try:
-            response = requests.get(self.SEARCH_URL)
+            response = requests.get(self.SEARCH_URL, timeout=TIMEOUT_SECONDS)
             response.raise_for_status()  # Check for HTTP errors
         except requests.RequestException as e:
             logger.error(f"Error connecting to {self.SEARCH_URL} for captcha and cookie and token: {e}")
@@ -50,14 +61,11 @@ class IRD():
 
         # # Extract the numbers from the expression
         numbers = re.findall(r'\d+', captcha_match.group())
-        token_match = re.search(r'[A-Za-z0-9]{40}', token_match.group())
-        token_match = token_match.group()
-
 
         # # Convert the numbers to integers
         num1, num2 = map(int, numbers)
 
-        token = token_match
+        token = token_match.group(1)
         captcha = num1 + num2
         return token, captcha, cookies_dict
 
@@ -73,17 +81,23 @@ class IRD():
         }
 
         try:
-            res = requests.post(url= self.PAN_DETAILS_URL,json=login_payload, cookies= self.__cookies_dict)
+            res = requests.post(url= self.PAN_DETAILS_URL,json=login_payload, cookies= self.__cookies_dict, timeout=TIMEOUT_SECONDS)
             res.raise_for_status()
         except requests.RequestException as e:
             logger.error(f"Error posting to {self.PAN_DETAILS_URL}: {e}")
             return None
 
-        if res.json() == 0:
+        try:
+            details = res.json()
+        except ValueError:
+            logger.error("The server did not answer with JSON.")
+            return None
+
+        if not details:
             logger.warning("Received an empty response from the server.")
             return None
         
-        return res.json()
+        return details
 
     
     
@@ -101,27 +115,21 @@ class IRD():
         self.session = requests.Session()
 
             # Step 1: Send a POST request to the login page
-        login_response = self.session.post(self.LOGIN_URL, data=login_payload)
+        login_response = self.session.post(self.LOGIN_URL, data=login_payload, timeout=TIMEOUT_SECONDS)
         if not "User Login Succcessful" in login_response.text:
-            print("login unsucesful")
+            logger.warning("Login unsuccessful.")
             return False
         
         return True
     
-    def _get_resource_vatreturn(self) -> Optional[Dict[str, Any]]:
+    def _get_resource_vatreturn(self) -> Optional[str]:
         
         # Step 2: Make a GET request to the desired resource
-        resource_response = self.session.get(self.RESOURCE_VATRETURN_URL)
+        resource_response = self.session.get(self.RESOURCE_VATRETURN_URL, timeout=TIMEOUT_SECONDS)
         if not resource_response.status_code == 200:
             return None
         
-        # Remove everything before the first "[" and after the last "]"
-        json_start = resource_response.text.find("[")
-        json_end = resource_response.text.rfind("]")
-        trimmed_json = resource_response.text[json_start:json_end + 1]
-
-        # Parse the trimmed JSON
-        original_data = json.loads(trimmed_json)
+        original_data = _json_list(resource_response.text)
 
         # Initialize a list to store the additional JSON responses
         additional_responses = []
@@ -138,7 +146,7 @@ class IRD():
                 # print(additional_url)
 
                 # Make a GET request to the additional URL
-                additional_response = self.session.get(additional_url)
+                additional_response = self.session.get(additional_url, timeout=TIMEOUT_SECONDS)
                 if additional_response.status_code == 200:
                     # Remove everything before the first "[" and after the last "]"
                     json_start = additional_response.text.find(":{")
@@ -168,15 +176,18 @@ class IRD():
         return json_data
     
     
-    def get_vat_details(self) -> Optional[Dict[str, Any]]:
+    def get_vat_details(self) -> Optional[str]:
+        """VAT returns as a JSON string, keyed by submission number."""
         if not self._check_login():
             return None    
         return self._get_resource_vatreturn()
     
     def _get_curr_date(self) -> str:
         #get today's date
-        dateresponse = requests.get(self.CURRENT_DATE_URL)
+        dateresponse = requests.get(self.CURRENT_DATE_URL, timeout=TIMEOUT_SECONDS)
         match = re.search(r'"NepaliDate":"(\d{4}\.\d{2}\.\d{2})"', dateresponse.text)
+        if not match:
+            raise ValueError("Could not read the current Nepali date.")
         nepali_date = match.group(1)[:10]
         return nepali_date
         
@@ -191,31 +202,24 @@ class IRD():
         payload = {
             "method": "GetWithholderRecs",
             "_dc": "1706364195083",
-            "objWith": '{"WhPan":"304460847","FromDate":"2060.01.01","ToDate":"2080.07.04"}',
+            "objWith": json.dumps(
+                {"WhPan": str(self.pan_no), "FromDate": "2060.01.01", "ToDate": nepali_date},
+                separators=(",", ":"),
+            ),
             "page": 1,
             "start": 0,
             "limit": 25
         }
-        # Assign the value of "nepali_date" to the "ToDate" key in the payload
-        payload["objWith"] = payload["objWith"].replace('"ToDate":"2080.07.04"', f'"ToDate":"{nepali_date}"')
-        payload["objWith"] = payload["objWith"].replace('"WhPan":"304460847"', f'"WhPan":"{self.pan_no}"')
-        
         # Encode the payload as a query string
         encoded_payload = urllib.parse.urlencode(payload)
         resource_url = f"{base_url}?{encoded_payload}"
 
         # Step 2: Make a GET request to the desired resource
-        resource_response = self.session.get(resource_url)
-        if resource_response.status_code == 200:
-            # Remove everything before the first "[" and after the last "]"
-            json_start = resource_response.text.find("[")
-            json_end = resource_response.text.rfind("]")
-            trimmed_json = resource_response.text[json_start:json_end + 1]
-            # Parse the trimmed JSON
-            original_data = json.loads(trimmed_json)
-        else:
-            print("List of Submission Number Not Obtained")
-
+        resource_response = self.session.get(resource_url, timeout=TIMEOUT_SECONDS)
+        if resource_response.status_code != 200:
+            logger.error(f"Could not get the list of submissions: status {resource_response.status_code}")
+            return None
+        original_data = _json_list(resource_response.text)
 
         ### getting the TRANSACTION DETAILS
         # Initialize an empty list to store the transactionInfo
@@ -244,32 +248,21 @@ class IRD():
             encoded_payload = urllib.parse.urlencode(payload)
             resource_url = f"{base_url}?{encoded_payload}"
 
-            # Define the resource URL you want to access after login
-            print(resource_url)
-
             try:
                 # Send a POST request to the URL with the payload
-                response = requests.post(resource_url)
-                print(response)
+                response = requests.post(resource_url, timeout=TIMEOUT_SECONDS)
 
                 # Check if the request was successful (status code 200)
                 if response.status_code == 200:
-                # Remove everything before the first "[" and after the last "]"
-                    json_start = response.text.find("[")
-                    json_end = response.text.rfind("]")
-                    trimmed_json = response.text[json_start:json_end + 1]
-
-                    # Parse the trimmed JSON
-                    each_response = json.loads(trimmed_json)
-                    #print(each_response)
+                    each_response = _json_list(response.text)
 
                     # Append the response to the transactionInfo list
                     transactionInfo.append(each_response)
 
                 else:
-                    print(f"Request for TranNo {TranNo} failed with status code {response.status_code}")
-            except requests.exceptions.RequestException as e:
-                print(f"Request for TranNo {TranNo} failed with an exception: {e}")
+                    logger.error(f"Request for TranNo {TranNo} failed with status code {response.status_code}")
+            except (requests.exceptions.RequestException, ValueError) as e:
+                logger.error(f"Request for TranNo {TranNo} failed with an exception: {e}")
 
         # At this point, transactionInfo contains the JSON responses for each TranNo
         # You can access the data as needed
