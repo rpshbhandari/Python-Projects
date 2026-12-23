@@ -1,6 +1,9 @@
 import pandas as pd
 from Hour import Hour
 
+ASSET_TYPES = ['Aircraft', 'Airplane', 'Assembly', 'Component']
+
+
 class Asset:
 
     fixed_assets = pd.DataFrame(columns=['serial_no', 'name', 'asset_type', 'hour', 'cycle', 'days'])
@@ -10,6 +13,31 @@ class Asset:
         Initialize the variables
         """
         pass
+    
+    @staticmethod
+    def _is_valid(fields) -> bool:
+        """
+        Checks the types and formats of the given fields
+        """
+        for field in ('serial_no', 'name'):
+            if field in fields and not isinstance(fields[field], str):
+                print(f"Error: '{field}' should be a string")
+                return False
+        
+        if 'asset_type' in fields and fields['asset_type'] not in ASSET_TYPES:
+            print(f"Error: 'asset_type' should be one of {', '.join(ASSET_TYPES)}")
+            return False
+        
+        if 'hour' in fields and not isinstance(fields['hour'], Hour):
+            print("Error: 'hour' should be an Hour")
+            return False
+        
+        for field in ('cycle', 'days'):
+            if field in fields and not isinstance(fields[field], int):
+                print(f"Error: '{field}' should be an integer")
+                return False
+        
+        return True
     
     def create(self, **kwargs) -> pd.DataFrame:
         """
@@ -22,83 +50,56 @@ class Asset:
                 print(f"Error: Missing required field '{field}'")
                 return 
         
-        # Validate data types and formats
-        if not isinstance(kwargs['serial_no'], str):
-            print("Error: 'serial_no' should be a string")
+        if not self._is_valid(kwargs):
             return
         
-        if not isinstance(kwargs['name'], str):
-            print("Error: 'name' should be a string")
+        if kwargs['serial_no'] in Asset.fixed_assets['serial_no'].values:
+            print(f"Error: serial no '{kwargs['serial_no']}' already exists")
             return
         
-        if not isinstance(kwargs['asset_type'], str):
-            if kwargs['asset_type'].capitalize() not in ['Aicraft', 'Assembly', 'Component']:
-                print("Error: 'asset_type' should be a string")
-            return
-        
-        if 'hour' in kwargs and not isinstance(kwargs['hour'], Hour):
-            print("Error: 'hour' should be a string")
-            return
-        
-        if 'cycle' in kwargs and not isinstance(kwargs['cycle'], int):
-            print("Error: 'cycle' should be an integer")
-            return
-        
-        if 'days' in kwargs and not isinstance(kwargs['days'], int):
-            print("Error: 'days' should be an integer")
-            return
-        
-        Asset.fixed_assets = pd.concat([Asset.fixed_assets, pd.DataFrame([kwargs])], ignore_index=True)
+        Asset.fixed_assets = pd.concat(
+            [Asset.fixed_assets, pd.DataFrame([kwargs], columns=required_fields)], ignore_index=True
+        )
         Asset.read()
     
     def update(self, **kwargs):
         """
-        Updates an existing fixed asset
+        Updates an existing fixed asset. Only the given fields change.
         """
-        try:
-            if not isinstance(kwargs['serial_no'], str | int):
-                print("Error: 'serial_no' should be a string / int")
-                return
-            if isinstance(kwargs['serial_no'], int):
-                kwargs['serial_no'] = str(kwargs['serial_no'])
-                print(kwargs['serial_no'])
-        except KeyError:
+        if 'serial_no' not in kwargs:
             print("Error: 'serial_no' not defined")
             return
+        serial_no = str(kwargs.pop('serial_no'))
         
-        if not Asset.fixed_assets.empty:
-            if kwargs['serial_no']:
-                asset_index = Asset.fixed_assets[Asset.fixed_assets['serial_no'] == kwargs['serial_no']].index[0]
-                # print(asset_index)
-                
-                for _ in kwargs:
-                
-                    try:
-                        Asset.fixed_assets.loc[asset_index, 'name'] = kwargs['name']
-                        Asset.fixed_assets.loc[asset_index, 'asset_type'] = asset_type
-                        Asset.fixed_assets.loc[asset_index, 'hour'] = Hour.from_string(hour)
-                        Asset.fixed_assets.loc[asset_index, 'days'] = int(days)
-                    except KeyError:
-                        pass
-                print("Asset updated successfully!")
-                Asset.read()
-                
-            else:
-                self.read()
-                name = input("Enter the new name: ")
-                asset_type = input("Enter the asset type: ")
-                hour = input("Enter the hour:")
-                days = input("Enter the days")
-                Asset.fixed_assets.loc[asset_index, 'name'] = name
-                Asset.fixed_assets.loc[asset_index, 'asset_type'] = asset_type
-                Asset.fixed_assets.loc[asset_index, 'hour'] = Hour.from_string(hour)
-                Asset.fixed_assets.loc[asset_index, 'days'] = int(days)
-
-                print("Asset updated successfully!")
-                Asset.read()
-                
-        else:
-            print("Fixed assets is empty!")
+        unknown = [field for field in kwargs if field not in Asset.fixed_assets.columns]
+        if unknown:
+            print(f"Error: Unknown field '{unknown[0]}'")
+            return
+        
+        # Hours may also be given as 'HH:MM'
+        if isinstance(kwargs.get('hour'), str):
+            try:
+                kwargs['hour'] = Hour.from_string(kwargs['hour'])
+            except ValueError:
+                print("Error: 'hour' should look like '120:30'")
+                return
+        
+        if not self._is_valid(kwargs):
+            return
+        
+        matches = Asset.fixed_assets.index[Asset.fixed_assets['serial_no'] == serial_no]
+        if matches.empty:
+            print(f"Error: No asset with serial no '{serial_no}'")
+            return
+        
+        if not kwargs:
+            print("Nothing to update.")
+            return
+        
+        for field, value in kwargs.items():
+            Asset.fixed_assets.at[matches[0], field] = value
+        print("Asset updated successfully!")
+        Asset.read()
     
     @classmethod
     def read(cls, **kwargs):
@@ -114,12 +115,13 @@ class Asset:
         """
         if not isinstance(serial_no, str | None):
             print("Error: 'serial_no' should be a string")
+            return
         
         if not Asset.fixed_assets.empty:
             
             if serial_no:
                 try:
-                    asset_index = Asset.fixed_assets[Asset.fixed_assets['serial_no'] == serial_no.upper()].index
+                    asset_index = Asset.fixed_assets[Asset.fixed_assets['serial_no'] == serial_no].index
                     Asset.fixed_assets.drop([asset_index[0]], inplace=True)
                     Asset.read()
 
@@ -143,33 +145,28 @@ class Asset:
             print("No assets found.")
 
 
-a = Asset()
-a.create(
-    serial_no='9N-DEMO',
-    name='9N-DEMO',
-    asset_type='Airplane',
-    hour = Hour.from_string('120:00'),
-    cycle = 250,
-    days = 90
-)
+if __name__ == "__main__":
+    a = Asset()
+    a.create(
+        serial_no='9N-DEMO',
+        name='9N-DEMO',
+        asset_type='Airplane',
+        hour = Hour.from_string('120:00'),
+        cycle = 250,
+        days = 90
+    )
 
-a.create(
-    serial_no='101',
-    name='101',
-    asset_type='Assembly',
-    hour = Hour(120,0),
-    cycle = 250,
-    days = 90
-)
+    a.create(
+        serial_no='101',
+        name='101',
+        asset_type='Assembly',
+        hour = Hour(120,0),
+        cycle = 250,
+        days = 90
+    )
 
-# a._delete()
-# a.read()
-a.update(
-    serial_no = 101
-)
-# a._delete(serial_no='101')
-
-# a.read()
-
-
-
+    a.update(
+        serial_no = 101,
+        hour = '121:30',
+        cycle = 251
+    )

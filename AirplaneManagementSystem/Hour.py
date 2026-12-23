@@ -9,22 +9,36 @@ class Hour:
         Create an Hour object from a string in the format of 'HH:MM'
         """
         hours, minutes = map(int, time_string.split(':'))
+        if hours < 0 or not 0 <= minutes < 60:
+            raise ValueError(f"Not a valid HH:MM time: {time_string!r}")
         return cls(hours, minutes)
 
+    @classmethod
+    def from_minutes(cls, total_minutes):
+        return cls(total_minutes // 60, total_minutes % 60)
+
+    def total_minutes(self):
+        return self.hours * 60 + self.minutes
+
     def __str__(self):
-        return f"{self.hours:02d}:{self.minutes:02d}"
+        total = self.total_minutes()
+        sign = "-" if total < 0 else ""
+        hours, minutes = divmod(abs(total), 60)
+        return f"{sign}{hours:02d}:{minutes:02d}"
 
     def __repr__(self):
         return f"Hour(hours={self.hours}, minutes={self.minutes})"
 
+    def __eq__(self, other):
+        if not isinstance(other, Hour):
+            return NotImplemented
+        return self.total_minutes() == other.total_minutes()
+
+    def __hash__(self):
+        return hash(self.total_minutes())
+
     def __add__(self, other):
-        total_minutes = self.hours * 60 + self.minutes + other.hours * 60 + other.minutes
-        hours = total_minutes // 60
-        minutes = total_minutes % 60
-        return Hour(hours, minutes)
+        return Hour.from_minutes(self.total_minutes() + other.total_minutes())
 
     def __sub__(self, other):
-        total_minutes = self.hours * 60 + self.minutes - (other.hours * 60 + other.minutes)
-        hours = total_minutes // 60
-        minutes = total_minutes % 60
-        return Hour(hours, minutes)
+        return Hour.from_minutes(self.total_minutes() - other.total_minutes())
