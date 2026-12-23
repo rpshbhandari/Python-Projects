@@ -1,0 +1,16 @@
+{% extends "layout.html" %}
+{% block title %}
+<title>Leaderboard</title>
+{% endblock title %}
+{% block content %}
+<h1>Leaderboard: {{ quiz.title }}</h1>
+{% if leaderboard %}
+    <ol>
+        {% for attempt in leaderboard %}
+            <li>{{ attempt.user.username }}: {{ attempt.score }}</li>
+        {% endfor %}
+    </ol>
+{% else %}
+    <p>No one has taken this quiz yet.</p>
+{% endif %}
+{% endblock content %}

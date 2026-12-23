@@ -47,6 +47,11 @@ class Attempt(models.Model):
     score = models.IntegerField(default=0)
     completed_at = models.DateTimeField(auto_now=True)
 
+    def update_score(self):
+        """Count the correct answers. Text answers are not marked."""
+        self.score = self.answers.filter(selected_choice__is_correct=True).count()
+        self.save()
+
     def __str__(self):
         return f"{self.user.username} - {self.quiz.title} ({self.score})"
 

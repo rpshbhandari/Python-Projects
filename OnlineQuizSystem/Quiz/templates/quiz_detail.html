@@ -1,0 +1,12 @@
+{% extends "layout.html" %}
+{% block title %}
+<title>{{ quiz.title }}</title>
+{% endblock title %}
+{% block content %}
+<h1>{{ quiz.title }}</h1>
+<p>{{ quiz.description }}</p>
+<p>Category: {{ quiz.category }}</p>
+<p>Questions: {{ quiz.questions.count }}</p>
+<a href="{% url 'start_quiz' quiz.id %}" class="btn btn-primary">Start</a>
+<a href="{% url 'leaderboard' quiz.id %}" class="btn btn-secondary">Leaderboard</a>
+{% endblock content %}
