@@ -1,4 +1,4 @@
-from datetime import date, timedelta
+from datetime import date
 
 class Loan:
     def __init__(self, loan_id: int, book, member) -> None:
@@ -17,6 +17,8 @@ class Loan:
         self.return_date = return_date
     
     def is_overdue(self) -> bool:
+        if not self.due_date:
+            return False  # Not issued yet
         if not self.return_date:
             today = date.today()
             return today > self.due_date

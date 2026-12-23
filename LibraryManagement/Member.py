@@ -21,4 +21,4 @@ class Member:
         self.name = name
         self.email = email
         self.phone = phone
-        return f"upated details for {self.member_id}"
+        return f"updated details for {self.member_id}"
