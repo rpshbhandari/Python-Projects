@@ -1,72 +1,55 @@
 import base64
 import logging
-from OpenSSL import crypto
-from config import Config
 
-# Configure logging
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
-    handlers=[
-        logging.FileHandler(Config.log_file),
-        logging.StreamHandler()  # Optional: also log to the console
-    ]
-)
+from cryptography.hazmat.primitives import hashes
+from cryptography.hazmat.primitives.asymmetric import padding, rsa
+from cryptography.hazmat.primitives.serialization import pkcs12
+
 logger = logging.getLogger(__name__)
 
 def create_message(transaction_details: dict[str, str]) -> bytes:
     """
     Create a message string by concatenating transaction details in 'KEY=VALUE' format.
-    
+
+    The order of the keys matters: the signature is only valid for the exact same text.
+
     Args:
     transaction_details (dict): A dictionary containing transaction details.
-    
+
     Returns:
     bytes: The encoded message string in bytes.
     """
-    try:
-        # Create the message string by joining key-value pairs as "KEY=VALUE"
-        message = ",".join(f"{key.upper()}={value}" for key, value in transaction_details.items())
-        logger.info(f"Message: {message}")
-        # Encode the message to bytes using UTF-8
-        return message.encode('utf-8')
-    except Exception as e:
-        logger.error(f"Error creating message: {e}")
-        raise
+    message = ",".join(f"{key.upper()}={value}" for key, value in transaction_details.items())
+    return message.encode('utf-8')
 
-def sign_message(message: bytes, pfx_path: str, pfx_password: bytes) -> str:
+def sign_message(message: bytes, pfx_path: str, pfx_password: str | bytes) -> str:
     """
-    Sign a message using the private key from a PKCS#12 (.pfx) file.
-    
+    Sign a message with SHA-256 and RSA (PKCS#1 v1.5), using the private key from a PKCS#12 (.pfx) file.
+
     Args:
     message (bytes): The message to be signed.
     pfx_path (str): The path to the PKCS#12 (.pfx) file.
     pfx_password (str): The password for the PKCS#12 file.
-    
+
     Returns:
     str: The signature of the message, encoded in Base64.
     """
+    if isinstance(pfx_password, str):
+        pfx_password = pfx_password.encode('utf-8')
+
     try:
-        # Open and read the PKCS#12 file
         with open(pfx_path, "rb") as key_file:
             pfx_data = key_file.read()
-        
-        # Load the private key from the PKCS#12 file
-        p12 = crypto.load_pkcs12(pfx_data, pfx_password)
-        pkey = p12.get_privatekey()
-        
-        # Sign the message using the private key and SHA-256 algorithm
-        signature = crypto.sign(pkey, message, "sha256")
-        logger.info(f"Signature: {base64.b64encode(signature).decode('utf-8')}")
-        
-        # Encode the signature to Base64 and return it
-        return base64.b64encode(signature).decode('utf-8')
-    except crypto.Error as e:
-        logger.error(f"OpenSSL error: {e}")
-        raise
+        private_key, _, _ = pkcs12.load_key_and_certificates(pfx_data, pfx_password)
     except FileNotFoundError:
         logger.error(f"File not found: {pfx_path}")
         raise
-    except Exception as e:
-        logger.error(f"Error signing message: {e}")
+    except ValueError as e:
+        logger.error(f"Could not open the PKCS#12 file, check the password: {e}")
         raise
+
+    if not isinstance(private_key, rsa.RSAPrivateKey):
+        raise ValueError(f"No RSA private key in {pfx_path}")
+
+    signature = private_key.sign(message, padding.PKCS1v15(), hashes.SHA256())
+    return base64.b64encode(signature).decode('utf-8')

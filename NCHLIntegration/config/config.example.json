@@ -1,0 +1,19 @@
+{
+    "pfx_path": "path/to/your/credentials.pfx",
+    "pfx_password": "your_pfx_password",
+    "url": "https://example.com/api/endpoint",
+    "transaction_details": {
+        "merchantId": "your_merchant_id",
+        "appId": "your_app_id",
+        "referenceId": "your_reference_id",
+        "txnAmt": "your_transaction_amount"
+    },
+    "headers": {
+        "Content-Type": "application/json"
+    },
+    "auth": {
+        "username": "your_username",
+        "password": "your_password"
+    },
+    "log_file": "logs/logs.log"
+}
