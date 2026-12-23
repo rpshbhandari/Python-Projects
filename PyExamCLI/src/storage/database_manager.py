@@ -1,15 +1,17 @@
 import json
+import os
 from .sqllite_database import SQLiteDatabase
 
-PATH = "config/database.json"
+# Paths are relative to the project folder, so the app can be started from anywhere
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+PATH = os.path.join(ROOT, "config", "database.json")
 
 
 class DatabaseManager:
     def __init__(self):
         self.database_name = self.retrieve_database_settings("db_name")
-        self.database_path = self.retrieve_database_settings("path")
+        self.database_path = os.path.join(ROOT, self.retrieve_database_settings("path"))
         self.db = SQLiteDatabase(self.database_name, self.database_path)
-        self.db.connect()
 
     def __enter__(self):
         self.db.connect()
@@ -19,7 +21,7 @@ class DatabaseManager:
         if exc_type is None:
             self.db.commit()
         else:
-            print("An error occurred:", exc_value)
+            self.db.rollback()
         self.db.close()
 
     def execute(self, query: str, params: tuple = ()):

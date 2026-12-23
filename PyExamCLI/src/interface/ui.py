@@ -1,4 +1,5 @@
 from rich.console import Console
+from rich.markup import escape
 from rich.panel import Panel
 from rich.prompt import Prompt
 from rich.text import Text
@@ -118,13 +119,13 @@ class UI:
 
     # ----- Standardized Messages -----
     def show_success(self, message: str) -> None:
-        self.console.print(f"✅ [green]{message}[/green]")
+        self.console.print(f"✅ [green]{escape(message)}[/green]")
 
     def show_error(self, message: str) -> None:
-        self.console.print(f"❌ [bold red]{message}[/bold red]")
+        self.console.print(f"❌ [bold red]{escape(message)}[/bold red]")
 
     def show_info(self, message: str) -> None:
-        self.console.print(f"ℹ️ [yellow]{message}[/yellow]")
+        self.console.print(f"ℹ️ [yellow]{escape(message)}[/yellow]")
 
     def show_loading(self, message: str) -> None:
         """Show a loading spinner with message"""
@@ -256,7 +257,7 @@ class UI:
         options_table.add_column("Option", style="white")
 
         for index, choice in enumerate(choices, start=1):
-            options_table.add_row(f"{index}", choice)
+            options_table.add_row(f"{index}", escape(choice))
 
         self.console.print(options_table)
         self.print_divider()
@@ -284,12 +285,11 @@ class UI:
             profile_table.add_column("Field", style="bold magenta")
             profile_table.add_column("Value", style="white")
 
-            profile_table.add_row("Username", user.username)
+            profile_table.add_row("Username", escape(user.username))
             profile_table.add_row("Role", user.role)
 
             self.console.print(profile_table)
 
-            self.console.print("\n[dim]Press any key to go back to menu...[/dim]")
         else:
             self.show_error("No user is currently logged in.")
 

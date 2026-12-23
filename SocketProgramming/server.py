@@ -9,6 +9,9 @@ logging.basicConfig(
 )
 
 
+MAX_REQUEST_SIZE = 64 * 1024
+
+
 class HttpRequest:
     """Represents an HTTP request."""
 
@@ -25,8 +28,30 @@ class HttpRequest:
         self.path: str = path
         self.version: str = version
 
+    @classmethod
+    def parse(cls, raw: bytes) -> "HttpRequest":
+        """Reads the request line. Raises ValueError when it is not valid HTTP."""
+        request_line: str = raw.partition(b"\r\n")[0].decode("latin-1")
+        parts: list[str] = request_line.split()
+        if len(parts) != 3 or not parts[2].startswith("HTTP/"):
+            raise ValueError(f"Invalid request line: {request_line[:100]!r}")
+        return cls(*parts)
 
 
+def build_response(raw: bytes) -> HttpResponse:
+    """Builds the answer to a raw request."""
+    try:
+        request: HttpRequest = HttpRequest.parse(raw)
+    except ValueError as exc:
+        logging.warning(exc)
+        response: HttpResponse = HttpResponse(400)
+        response.add_body("Bad Request")
+        return response
+
+    logging.info(f"{request.method} {request.path}")
+    response = HttpResponse(200)
+    response.add_body("Hello, World!")
+    return response
 
 
 def receive_http_request(conn: socket.socket) -> bytes:
@@ -47,7 +72,7 @@ def receive_http_request(conn: socket.socket) -> bytes:
             if not data:
                 break
             buffer += data
-            if b"\r\n\r\n" in buffer:
+            if b"\r\n\r\n" in buffer or len(buffer) > MAX_REQUEST_SIZE:
                 break
     except socket.timeout as exc:
         logging.warning(f"Socket timeout: {exc}")
@@ -65,6 +90,8 @@ def main() -> None:
 
     try:
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            # Lets the server restart at once, without waiting for old connections to expire
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             s.bind((HOST, PORT))
             s.listen()
             logging.info(f"listening on {HOST}:{PORT}")
@@ -75,12 +102,13 @@ def main() -> None:
                     logging.info(f"Connected by {addr}")
                     with conn:
                         request: bytes = receive_http_request(conn)
+                        if not request:
+                            continue  # The client sent nothing
                         logging.debug("Received data:\n%s",
                                     request.decode(errors="ignore"))
 
                         # Sending a proper HTTP response so Safari doesn't hang.
-                        response: HttpResponse = HttpResponse(200)
-                        response.add_body("Hello, World!asdasds")
+                        response: HttpResponse = build_response(request)
                         logging.debug("Encoded response: %s", response.encode())
                         try:
                             conn.sendall(response.encode())
@@ -90,6 +118,8 @@ def main() -> None:
                             )
                 except Exception as inner_exc:
                     logging.error(f"Error handling connection: {inner_exc}")
+    except KeyboardInterrupt:
+        logging.info("Server stopped")
     except Exception as outer_exc:
         logging.error(f"Server encountered a fatal error: {outer_exc}")
 

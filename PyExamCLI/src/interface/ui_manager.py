@@ -1,8 +1,7 @@
+import sys
 from typing import NoReturn
 from src.interface.ui import (
     UI,
-    ADMIN_MENU_OPTIONS,
-    STUDENT_MENU_OPTIONS,
     ADMIN_MENU_OPTIONS_USER_MANAGEMENT,
     ADMIN_MENU_OPTIONS_EXAM_MANAGEMENT,
 )
@@ -21,7 +20,7 @@ class UIManager:
     def exit_application(self):
         """Properly exit the application with farewell message"""
         self.ui.show_exit_message()
-        exit(0)
+        sys.exit(0)
 
     # ----- Menu Display and Navigation -----
     def show_main_menu(self):
@@ -29,7 +28,7 @@ class UIManager:
         self.ui.show_main_menu()
         return self.ui.ask_input("Select an option")
 
-    def handle_main_menu_selection(self, selection) -> dict[str, str, str] | NoReturn | None:
+    def handle_main_menu_selection(self, selection) -> dict | None:
         """Process user selection from the main menu"""
         if selection == "1":
             return self.show_login_menu()
@@ -45,43 +44,6 @@ class UIManager:
         """Display the appropriate menu based on user role"""
         self.ui.show_post_login_menu(is_admin)
         return self.ui.ask_input("Select an option")
-
-    def handle_post_login_selection(self, selection, is_admin):
-        """Process user selection after login based on role"""
-        if is_admin:
-            return self.handle_admin_menu_selection(selection)
-        else:
-            return self.handle_student_menu_selection(selection)
-
-    def handle_admin_menu_selection(self, selection):
-        """Process admin menu selections"""
-        options = list(ADMIN_MENU_OPTIONS.keys())
-        if selection == options[0]:  # User Management
-            return ""
-        elif selection == options[1]:  # Exam Management
-            return self.show_exam_management_menu()
-        elif selection == options[2]:  # Logout
-            return "logout"
-        elif selection == options[3]:  # Exit
-            self.exit_application()
-        else:
-            self.ui.show_error("Invalid selection. Please try again.")
-            return None
-
-    def handle_student_menu_selection(self, selection):
-        """Process student menu selections"""
-        options = list(STUDENT_MENU_OPTIONS.keys())
-        if selection == options[0]:  # Start Exam
-            return "start_exam"
-        elif selection == options[1]:  # View Profile
-            return "view_profile"
-        elif selection == options[2]:  # Logout
-            return "logout"
-        elif selection == options[3]:  # Exit
-            self.exit_application()
-        else:
-            self.ui.show_error("Invalid selection. Please try again.")
-            return None
 
     # ----- User Management -----
     def show_user_management_menu(self):
@@ -168,7 +130,7 @@ class UIManager:
             self.ui.show_error("Passwords do not match!")
             return None
 
-        return {"username": username, "password": password, "login": True}
+        return {"username": username, "password": password, "login": False}
 
     # ----- User Profile -----
     def show_user_profile(self, user):
@@ -176,60 +138,15 @@ class UIManager:
         self.ui.show_profile(user)
         self.ui.ask_input("Press Enter to continue...")
 
-    # ----- Exam Interface -----
-    def show_exam_interface(self, exam):
-        """Initialize and display the exam interface"""
-        self.ui.console.clear()
-        self.ui.print_title_center(f"Exam: {exam.title}", color="green")
-        self.ui.console.print(f"[yellow]Duration:[/yellow] {exam.duration} minutes")
-        self.ui.console.print(
-            f"[yellow]Total Questions:[/yellow] {len(exam.questions)}"
-        )
-        self.ui.print_divider()
-        self.ui.ask_input("Press Enter to start the exam...")
-
-        return self.handle_exam_questions(exam)
-
-    def handle_exam_questions(self, exam):
-        """Process exam questions and user responses"""
-        responses = {}
-
-        for i, question in enumerate(exam.questions, 1):
-            self.ui.get_mcq_question(
-                i, len(exam.questions), question.text, question.choices
-            )
-
-            answer = self.ui.ask_input("Your answer (1-4)")
-
-            # Validate input
-            if answer.isdigit() and 1 <= int(answer) <= len(question.choices):
-                self.ui.print_user_choice(question.choices[int(answer) - 1])
-                responses[question.id] = int(answer)
-            else:
-                self.ui.show_error(
-                    "Invalid choice. Please enter a number between 1 and 4."
-                )
-                i -= 1  # Repeat the same question
-
-        self.ui.show_loading("Calculating results...")
-        return responses
-
-    def show_exam_results(self, result_data):
-        """Display exam results after completion"""
-        self.ui.show_exam_results(
-            result_data["exam_name"],
-            result_data["correct_count"],
-            result_data["total_questions"],
-            result_data["earned_points"],
-            result_data["total_points"],
-        )
-        self.ui.ask_input("Press Enter to continue...")
-
     # ----- Confirmation Dialogs -----
     def confirm_action(self, message):
         """Display a confirmation dialog and return True if confirmed"""
         response = self.ui.ask_input(f"{message} (y/n)")
         return response.lower() in ["y", "yes"]
+
+    def pause(self):
+        """Wait, so that a message can be read before the next menu clears the screen"""
+        self.ui.ask_input("Press Enter to continue...")
 
     # ----- Notifications -----
     def show_success_notification(self, message):

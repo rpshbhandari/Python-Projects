@@ -4,7 +4,7 @@ class SimpleHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
     def do_GET(self):
         # Handle GET requests
         if self.path == '/':
-            self.path = 'index.html'  # Serve index.html for root path
+            self.path = '/index.html'  # Serve index.html for root path
         return super().do_GET()
 
     def log_message(self, format, *args):
@@ -14,7 +14,7 @@ class SimpleHTTPRequestHandler(http.server.SimpleHTTPRequestHandler):
         
 
 def run(server_class=http.server.HTTPServer, handler_class=SimpleHTTPRequestHandler, port=8000):
-    server_address = ('', port)
+    server_address = ('127.0.0.1', port)  # This machine only
     httpd = server_class(server_address, handler_class)
     print(f'Starting server on port {port}...')
     try:

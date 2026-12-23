@@ -1,5 +1,5 @@
 from src.user.user import User
-from src.auth.auth import Auth
+from src.auth.passwords import needs_rehash, verify_password
 from src.user.user_manager import UserManager
 from src.utils.logger import Logger
 from src.interface.ui_manager import UIManager
@@ -21,8 +21,9 @@ class AuthManager:
             self._logger.warning(f"User not found: {username}")
             return False
 
-        auth = Auth(user, password)
-        if auth.check_password(user._password_hash):
+        if verify_password(password, user._password_hash):
+            if needs_rehash(user._password_hash):
+                self._user_manager.update_user(username, password=password)
             self._current_user = user
             self._is_authenticated = True
             self._logger.info(f"User authenticated: {username}")
@@ -40,4 +41,4 @@ class AuthManager:
         self._current_user = None
         self._is_authenticated = False
         self._logger.info("User logged out")
-        self.ui_manager.show_success_notification("You have logged out.")
+        self._ui_manager.show_success_notification("You have logged out.")

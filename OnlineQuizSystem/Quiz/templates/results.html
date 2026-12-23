@@ -1,0 +1,16 @@
+{% extends "layout.html" %}
+{% block title %}
+<title>Your Results</title>
+{% endblock title %}
+{% block content %}
+<h1>Your Results</h1>
+{% if attempts %}
+    <ul>
+        {% for attempt in attempts %}
+            <li><a href="{% url 'quiz_question' attempt.id %}">{{ attempt.quiz.title }}</a>: {{ attempt.score }}</li>
+        {% endfor %}
+    </ul>
+{% else %}
+    <p>You have not taken a quiz yet.</p>
+{% endif %}
+{% endblock content %}

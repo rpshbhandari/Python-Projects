@@ -4,6 +4,8 @@
 {% endblock title %}
 {% block content %}
 <h1>Quiz Result</h1>
-<p>Your score: {{ score }}</p>
+<p>{{ attempt.quiz.title }}</p>
+<p>Your score: {{ attempt.score }} out of {{ total_questions }}</p>
+<a href="{% url 'leaderboard' attempt.quiz_id %}" class="btn btn-secondary">Leaderboard</a>
 <a href="{% url 'quiz_list' %}" class="btn btn-primary">Take another quiz</a>
 {% endblock content %}

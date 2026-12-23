@@ -3,42 +3,36 @@ import socket
 HOST = "127.0.0.1"  # The server's hostname or IP address
 PORT = 65435  # The port used by the server
 
-def send_http_request() -> bytes:
-    """
-    GET / HTTP/1.1
-Host: localhost:65435
-Sec-Fetch-Dest: document
-User-Agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.3 Safari/605.1.15
-Upgrade-Insecure-Requests: 1
-Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8
-Sec-Fetch-Site: none
-Sec-Fetch-Mode: navigate
-Accept-Language: en-GB,en;q=0.9
-Priority: u=0, i
-Accept-Encoding: gzip, deflate
-Connection: keep-alive
-    """
-    request = """
-GET / HTTP/1.1
-Host: localhost:65435
-Sec-Fetch-Dest: document
-User-Agent: Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.3 Safari/605.1.15
-Upgrade-Insecure-Requests: 1
-Accept: text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8
-Sec-Fetch-Site: none
-Sec-Fetch-Mode: navigate
-Accept-Language: en-GB,en;q=0.9
-Priority: u=0, i
-Accept-Encoding: gzip, deflate
-Connection: keep-alive
-"""
-    return request.encode()
 
-with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-    s.connect((HOST, PORT))
+def build_http_request() -> bytes:
+    """Build a GET request. Every line ends in \\r\\n, and an empty line ends the request."""
+    lines = [
+        "GET / HTTP/1.1",
+        f"Host: {HOST}:{PORT}",
+        "User-Agent: SocketProgramming",
+        "Accept: text/html",
+        "Connection: close",
+        "",
+        "",
+    ]
+    return "\r\n".join(lines).encode()
 
-    s.sendall(send_http_request())
-    data = s.recv(1024)
 
-print(f"Received {data!r}")
+def main() -> None:
+    try:
+        with socket.create_connection((HOST, PORT), timeout=5) as s:
+            s.sendall(build_http_request())
 
+            # One recv may return only a part, so read until the server closes the connection
+            data = b""
+            while chunk := s.recv(1024):
+                data += chunk
+    except OSError as exc:
+        print(f"Could not reach the server on {HOST}:{PORT}: {exc}")
+        return
+
+    print(f"Received {data!r}")
+
+
+if __name__ == "__main__":
+    main()

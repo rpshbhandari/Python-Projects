@@ -17,7 +17,7 @@ class Answer:
 
     def __init__(
         self,
-        answer_id: int,
+        answer_id: int | None,
         question_id: int,
         user_answer: int,
         is_correct: bool,

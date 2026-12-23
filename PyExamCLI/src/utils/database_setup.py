@@ -1,16 +1,18 @@
 import os
 import sqlite3
-import json
-import hashlib
+
+from src.auth.passwords import hash_password
+from src.storage.database_manager import DatabaseManager
 
 
-def setup_database():
-    """Set up the database with necessary tables if they don't exist."""
-    # Load database config
-    with open("config/database.json", "r") as f:
-        db_config = json.load(f)
+def setup_database(ask_admin_password):
+    """
+    Set up the database with necessary tables if they don't exist.
 
-    db_path = db_config["DATABASE"]["path"]
+    ask_admin_password is called the first time, when there is no admin yet. It returns
+    the password for the "admin" user.
+    """
+    db_path = DatabaseManager().database_path
 
     # Create the directory if it doesn't exist
     os.makedirs(os.path.dirname(db_path), exist_ok=True)
@@ -70,21 +72,14 @@ def setup_database():
     )
     """)
 
-    # Add default admin user if it doesn't exist
-    cursor.execute("SELECT COUNT(*) FROM users WHERE username = 'admin'")
+    # Add the first admin user if there is no admin
+    cursor.execute("SELECT COUNT(*) FROM users WHERE role = 'admin'")
     if cursor.fetchone()[0] == 0:
-        admin_password = hashlib.sha256("admin".encode()).hexdigest()
         cursor.execute(
-            "INSERT INTO users (username, password, email, role) VALUES (?, ?, ?, ?)",
-            ("admin", admin_password, "admin@example.com", "admin"),
+            "INSERT OR REPLACE INTO users (username, password, role) VALUES (?, ?, ?)",
+            ("admin", hash_password(ask_admin_password()), "admin"),
         )
 
     # Commit changes and close connection
     conn.commit()
     conn.close()
-
-    print("Database setup complete.")
-
-
-if __name__ == "__main__":
-    setup_database()

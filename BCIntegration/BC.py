@@ -1,29 +1,41 @@
+import http.client
+import json
 import logging
 import re
 import socket
-import json
+import ssl
 from base64 import b64encode
+from urllib.parse import quote, urlencode, urlsplit
+
 import config
 
 logging.basicConfig(level=logging.INFO, handlers=[logging.StreamHandler()])
 
+TIMEOUT_SECONDS = 30
+
+
 class BusinessCentral:
-    def __init__(self, base_url: str, path: str, auth: tuple[str, str], param: dict[str, str]) -> None:
+    def __init__(self, base_url: str, path: str, auth: tuple[str, str], param: dict[str, str] | str = "") -> None:
         """
         Initialize the BusinessCentral instance.
 
         :param base_url: The base URL of the Business Central instance.
         :param path: The API path to access.
         :param auth: A tuple containing the username and password.
-        :param param: A dictionary of query parameters.
+        :param param: Query parameters, as a dictionary or a query string.
         """
-        self.base_url: str = base_url
+        self.base_url: str = base_url.rstrip("/")
         self.path: str = path
         self.auth: tuple[str, str] = auth
-        self.param: dict[str, str] = param
-        self.host_port: str = base_url.split("//")[1]
-        self.host: str = self.host_port.split(":")[0]
-        self.port: int = int(self.host_port.split(":")[1])
+        self.param: dict[str, str] | str = param
+
+        url = urlsplit(self.base_url)
+        if url.scheme not in ("http", "https") or not url.hostname:
+            raise ValueError(f"Base URL must start with http:// or https://: {base_url!r}")
+        self.use_tls: bool = url.scheme == "https"
+        self.host: str = url.hostname
+        self.port: int = url.port or (443 if self.use_tls else 80)
+        self.host_port: str = url.netloc.rpartition("@")[2]
 
     def get_auth(self, auth: tuple[str, str]) -> str:
         """
@@ -35,6 +47,30 @@ class BusinessCentral:
         auth_str: str = f"{auth[0]}:{auth[1]}"
         return b64encode(auth_str.encode()).decode()
 
+    def get_target(self) -> str:
+        """
+        Build the request target: the escaped path and the query string.
+
+        Company names usually contain spaces, which are not allowed in a request line.
+        """
+        target: str = quote(self.path, safe="/%()',=$:@")
+        if isinstance(self.param, dict):
+            query = urlencode(self.param, quote_via=quote, safe="$'(),")
+        else:
+            query = quote(self.param, safe="%()',=$&:/@+")
+        return f"{target}?{query}" if query else target
+
+    def _connect(self) -> socket.socket:
+        """Open the connection, checking the server's certificate when the URL is https."""
+        sock = socket.create_connection((self.host, self.port), timeout=TIMEOUT_SECONDS)
+        if not self.use_tls:
+            return sock
+        try:
+            return ssl.create_default_context().wrap_socket(sock, server_hostname=self.host)
+        except Exception:
+            sock.close()
+            raise
+
     def get_data(self) -> str:
         """
         Retrieve data from the Business Central instance.
@@ -42,58 +78,35 @@ class BusinessCentral:
         :return: The cleaned JSON string.
         """
         try:
-            # Prepare the path with parameters
-            # path_with_params: str = self.path
-            # if self.param:
-            #     path_with_params += "?" + "&".join(
-            #         [f"{k}={v}" for k, v in self.param.items()]
-            #     )
+            target: str = self.get_target()
+            request: str = (
+                f"GET {target} HTTP/1.1\r\n"
+                f"Authorization: Basic {self.get_auth(self.auth)}\r\n"
+                f"Host: {self.host_port}\r\n"
+                f"User-Agent: BCIntegration\r\n"
+                f"Accept: application/json\r\n"
+                f"Accept-Encoding: identity\r\n"
+                f"Connection: close\r\n\r\n"
+            )
+            # Never log the request itself: it carries the password.
+            logging.info(f"GET {self.base_url}{target}")
 
-            # Create a socket and connect to the server
-            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-                ip: str = socket.gethostbyname(self.host)
-                s.connect((ip, self.port))
-
-                # Prepare the HTTP GET request
-                request: str = (
-                    f"GET {self.path} HTTP/1.1\r\n"
-                    f"Authorization: Basic {self.get_auth(self.auth)}\r\n"
-                    f"Host: {self.host_port}\r\n"
-                    f"User-Agent: Mozilla/5.0 (Linux; Android) AppleWebKit/537.36 "
-                    f"(KHTML, like Gecko) Chrome/88.0.4324.109 Safari/537.36 "
-                    f"CrKey/1.54.248666 Edg/132.0.0.0\r\n"
-                    f"Accept: text/html,application/xhtml+xml,application/xml;q=0.9,"
-                    f"image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;"
-                    f"v=b3;q=0.7\r\n"
-                    f"Accept-Encoding: gzip, deflate\r\n"
-                    f"Accept-Language: en-US,en;q=0.9\r\n"
-                    f"Cache-Control: max-age=0\r\n"
-                    f"Connection: close\r\n"
-                    f"DNT: 1\r\n"
-                    f"Upgrade-Insecure-Requests: 1\r\n\r\n"
-                )
-                
-                logging.info(request)
-
-                # Send the HTTP request
+            with self._connect() as s:
                 s.sendall(request.encode())
 
-                # Receive the response
-                response: bytes = b""
-                while True:
-                    data: bytes = s.recv(4096)
-                    if not data:
-                        break
-                    response += data
+                # http.client reads the status line, headers and chunked bodies.
+                response = http.client.HTTPResponse(s, method="GET")
+                response.begin()
+                body: str = response.read().decode("utf-8-sig")
 
-            # Extract the body from the HTTP response
-            response_str: str = response.decode()
-            logging.info(f"Response: {response_str}")
-            return self.clean_data(response_str)
-        
+            logging.info(f"Response status: {response.status}")
+            if response.status != 200:
+                raise RuntimeError(f"HTTP {response.status} {response.reason}: {body[:500]}")
+            return self.clean_data(body)
+
         except Exception as e:
             logging.error(f"Error retrieving data: {e}")
-            raise RuntimeError(f"Error retrieving data: {e}")
+            raise RuntimeError(f"Error retrieving data: {e}") from e
 
     @staticmethod
     def clean_data(response_str: str) -> str:

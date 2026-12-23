@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timezone
 import json
 from typing import Any, Dict, List, Optional, Union, Tuple
 
@@ -46,6 +46,7 @@ class HttpResponse:
         404: "Not Found",
         405: "Method Not Allowed",
         409: "Conflict",
+        413: "Content Too Large",
         422: "Unprocessable Entity",
         500: "Internal Server Error"
     }
@@ -55,7 +56,7 @@ class HttpResponse:
         self.status_code = status_code
         self.status_message = self._STATUS_MESSAGES.get(status_code, "")
         self.headers = {
-            "Date": self._format_http_date(datetime.utcnow()),
+            "Date": self._format_http_date(datetime.now(timezone.utc)),
             "Server": "Python HttpResponse",
             "Connection": "close"
         }

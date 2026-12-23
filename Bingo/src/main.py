@@ -2,11 +2,11 @@ import random
 class Board:
     BOARD_SIZE: int = 5
     RANGES: dict[int, range] = {
-        0: range(1,15),#'B'
-        1:range(16,30),#'I'
-        2:range(31,45),#'N'
-        3:range(46,60),#'G'
-        4:range(61,75) #'O'        
+        0: range(1,16),#'B'
+        1:range(16,31),#'I'
+        2:range(31,46),#'N'
+        3:range(46,61),#'G'
+        4:range(61,76) #'O'        
         }
     
     MIDDLE_SQUARE = (2, 2)
@@ -28,7 +28,7 @@ class Board:
             # Assign these numbers to the board, but skip the middle square
             for row_index in range(len(self.board)):
                 if (row_index, col_index) == self.MIDDLE_SQUARE:
-                    self.board[row_index][col_index] = 0  # Free space
+                    self.board[row_index][col_index] = "(0)"  # Free space, already marked
                 else:
                     self.board[row_index][col_index] = numbers[row_index]
 
@@ -104,6 +104,8 @@ class Player:
 
 class Game:
     def __init__(self, num_players: int):
+        if num_players < 1:
+            raise ValueError("A game needs at least one player")
         # Initialize players and the game state
         self.players = [Player(player_id=i) for i in range(num_players)]
         self.drawn_numbers: set[int] = set()
@@ -111,14 +113,12 @@ class Game:
     
     def start_game(self):
         # Main game loop: keep drawing numbers and updating player boards
-        while len(self.drawn_numbers) < 75:
+        while True:
             number = self.draw_number()
             print(f"Number drawn: {number}")
             self.update_players(number)
             if self.check_for_winner():
                 break
-        if len(self.drawn_numbers) == 75:
-            print("No winner, all numbers drawn.")
 
     
     def draw_number(self) -> int:
@@ -145,6 +145,11 @@ class Game:
         return False
 
 if __name__ == '__main__':
-    num_players = int(input("Enter number of players -> "))
+    while True:
+        answer = input("Enter number of players -> ").strip()
+        if answer.isdecimal() and int(answer) > 0:
+            num_players = int(answer)
+            break
+        print("Please enter a whole number above zero.")
     game = Game(num_players=num_players)
     game.start_game()

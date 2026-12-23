@@ -1,4 +1,4 @@
-from typing import NoReturn, Optional, Dict, Any
+from typing import NoReturn
 from src.auth.auth_manager import AuthManager
 from src.interface.input_handler import InputHandler
 from src.exams.exam_manager import ExamManager
@@ -38,15 +38,21 @@ class Navigation:
         """Main application flow starting point"""
         while True:
             selection = self.ui_manager.show_main_menu()
-            result: dict[str, str, str] | None = self.ui_manager.handle_main_menu_selection(selection)
-            print(result)
+            result: dict | None = self.ui_manager.handle_main_menu_selection(selection)
+            if not result:
+                # Invalid choice, or the passwords did not match. The message is already shown.
+                self.ui_manager.pause()
+                continue
             if result['login']:
                 # Handle login
                 if self.process_login(result["username"], result["password"]):
                     self.post_login_flow()
+                else:
+                    self.ui_manager.pause()
             else:
                 # Handle registration
                 self.process_registration(result["username"], result["password"])
+                self.ui_manager.pause()
 
             # If we reach here, we're back at the main menu or there was an error
 
@@ -88,11 +94,11 @@ class Navigation:
         while True:
             selection = self.ui_manager.show_post_login_menu(is_admin)
             if is_admin:
-                match selection if is_admin else selection:
+                match selection:
                     case "1":
-                        self.ui_manager.show_exam_management_menu()
+                        self.user_management_flow()
                     case "2":
-                        self.ui_manager.show_user_management_menu()
+                        self.exam_management_flow()
                     case "3":
                         self.auth_manager.logout()
                         return
@@ -103,10 +109,12 @@ class Navigation:
                         self.ui_manager.show_error_notification(
                             "Invalid selection. Please try again."
                         )
+                        self.ui_manager.pause()
             else:
                 match selection:
                     case "1":
                         self.start_exam()
+                        self.ui_manager.pause()
                     case "2":
                         self.show_profile()
                     case "3":
@@ -119,10 +127,60 @@ class Navigation:
                         self.ui_manager.show_error_notification(
                             "Invalid selection. Please try again."
                         )
+                        self.ui_manager.pause()
 
     def exit(self) -> NoReturn:
         """Exit the application gracefully"""
         self.ui_manager.exit_application()
+
+    def user_management_flow(self) -> None:
+        """Run the user management menu until the admin goes back"""
+        self._menu_flow(
+            self.ui_manager.show_user_management_menu,
+            self.ui_manager.handle_user_management_selection,
+            {
+                "register_user": self.register_new_user,
+                "deregister_user": self.deregister_user,
+                "view_users": self.view_all_users,
+                "update_user": self.update_user,
+                "view_user_profile": self.view_user_profile,
+            },
+        )
+
+    def exam_management_flow(self) -> None:
+        """Run the exam management menu until the admin goes back"""
+        self._menu_flow(
+            self.ui_manager.show_exam_management_menu,
+            self.ui_manager.handle_exam_management_selection,
+            {
+                "add_exam": self.add_exam,
+                "view_exams": self.view_all_exams,
+                "update_exam": self.update_exam,
+                "delete_exam": self.delete_exam,
+                "view_exam_results": self.view_exam_results,
+            },
+        )
+
+    def _menu_flow(self, show_menu, handle_selection, actions) -> None:
+        while True:
+            action = handle_selection(show_menu())
+            if action == "admin_menu":
+                return
+            if action:
+                actions[action]()
+            self.ui_manager.pause()
+
+    def _ask_exam_id(self) -> int | None:
+        """Ask for the ID of an existing exam. Empty input cancels."""
+        while True:
+            answer = self.input_handler.get_exam_id()
+            if not answer:
+                return None
+            if answer.isdecimal() and self.exam_manager.get_exam(int(answer)):
+                return int(answer)
+            self.ui_manager.show_error_notification(
+                f"Exam with ID {answer} not found. Leave empty to cancel."
+            )
 
     # ----- Exam Management Functions -----
 
@@ -145,27 +203,28 @@ class Navigation:
 
     def view_all_exams(self) -> None:
         """Display all available exams"""
-        exams = self.exam_manager.get_all_exams()
-        # Implement exam list display logic here
-        # ...
+        self.exam_manager.list_exams()
 
     def update_exam(self) -> None:
         """Handle updating an existing exam"""
-        # Implement exam update logic here
-        # ...
-        pass
+        self._not_available()
 
     def delete_exam(self) -> None:
         """Handle deleting an exam"""
-        # Implement exam deletion logic here
-        # ...
-        pass
+        if not self.exam_manager.list_exams():
+            return
+        exam_id = self._ask_exam_id()
+        if exam_id is not None and self.ui_manager.confirm_action(
+            "Delete this exam with its questions and answers?"
+        ):
+            self.exam_manager.remove_exam(exam_id)
 
     def view_exam_results(self) -> None:
         """View results of completed exams"""
-        # Implement exam results viewing logic here
-        # ...
-        pass
+        self._not_available()
+
+    def _not_available(self) -> None:
+        self.ui_manager.show_info_notification("This option is not available yet.")
 
     def start_exam(self) -> None:
         """Start taking an exam"""
@@ -177,74 +236,51 @@ class Navigation:
             return
 
         # Display available exams
-        exams = self.exam_manager.list_exams()
-        if not exams:
-            self.ui_manager.show_exam_interface("No exams available at this time.")
+        if not self.exam_manager.list_exams():
             return
 
-        # Get exam selection
-        while True:
-            exam_id_str = self.input_handler.get_exam_id()
-            try:
-                exam_id = int(exam_id_str)
-                exam = self.exam_manager.get_exam(exam_id)
-                if exam:
-                    break
-                self.ui_manager.show_error(f"Exam with ID {exam_id} not found.")
-            except ValueError:
-                self.ui_manager.show_error("Please enter a valid exam ID.")
-
-        # Start the exam
-        result_data = self.exam_manager.take_exam(exam_id)
-        if result_data:
-            self.ui_manager.show_exam_results(result_data)
+        # Get exam selection and start the exam
+        exam_id = self._ask_exam_id()
+        if exam_id is not None:
+            self.exam_manager.take_exam(exam_id)
 
     # ----- User Management Functions -----
 
-    def register_admin_user(self) -> None:
-        """Register a new user as an admin"""
-        # Similar to register but with admin privileges
+    def register_new_user(self) -> None:
+        """Register a new user, as a student or as an admin"""
         result = self.ui_manager.show_register_menu()
-        if result:
-            success = self.user_manager.register(
-                result["username"],
-                result["password"],
-                role="admin",  # Specify admin role
-            )
-            if success:
-                self.ui_manager.show_success_notification(
-                    "Admin user registered successfully!"
-                )
-            else:
-                self.ui_manager.show_error_notification(
-                    "Failed to register admin user."
-                )
+        if not result:
+            return
+        role = "admin" if self.ui_manager.confirm_action("Make this user an admin?") else "student"
+        if self.user_manager.register(result["username"], result["password"], role=role):
+            self.ui_manager.show_success_notification(f"User registered as {role}.")
 
     def view_all_users(self) -> None:
         """Display all registered users"""
-        users = self.user_manager.get_all_users()
-        # Implement user list display logic here
-        # ...
+        for user in self.user_manager.get_all_users():
+            self.ui_manager.show_info_notification(f"{user.username} ({user.role})")
 
     def update_user(self) -> None:
         """Update an existing user's information"""
-        # Implement user update logic here
-        # ...
-        pass
+        self._not_available()
 
     def deregister_user(self) -> None:
         """Remove a user from the system"""
-        # Implement user deletion logic here
-        # ...
-        pass
+        username = self.input_handler.get_username()
+        if username == self.auth_manager.get_current_user().username:
+            self.ui_manager.show_error_notification("You cannot remove yourself.")
+        elif not self.user_manager.get_user(username):
+            self.ui_manager.show_error_notification(f"User '{username}' not found.")
+        elif self.ui_manager.confirm_action("Remove this user?"):
+            self.user_manager.delete_user(username)
+            self.ui_manager.show_success_notification(f"User '{username}' removed.")
 
     def view_user_profile(self) -> None:
         """View a specific user's profile"""
-        # Ask for username
-        username = self.ui_manager.ask_input("Enter username to view")
-        user = self.user_manager.get_user_by_username(username)
+        username = self.input_handler.get_username()
+        user = self.user_manager.get_user(username)
         if user:
-            self.ui_manager.show_user_profile(user)
+            self.ui_manager.ui.show_profile(user)
         else:
             self.ui_manager.show_error_notification(f"User '{username}' not found.")
 
@@ -252,8 +288,3 @@ class Navigation:
         """Show the current user's profile"""
         user = self.auth_manager.get_current_user()
         self.ui_manager.show_user_profile(user)
-
-
-if __name__ == "__main__":
-    n = Navigation()
-    n.start()

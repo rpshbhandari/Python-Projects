@@ -11,7 +11,7 @@ Python 3.x
 You can install the required library using pip:
 
 ```shell
-pip install requests
+pip install -r requirements.txt
 ```
 ## Usage
 ### Running the Script
@@ -30,10 +30,9 @@ The script logs the process and results to both the console and a log file named
 `IRD` Class
 #### Initialization
 ```python
-def __init__(self, pan_no: int):
+def __init__(self, pan_no, password=''):
 ```
-Initializes the IRD class with the provided PAN number. 
-Retrieves the CAPTCHA, token, and cookies.
+Initializes the IRD class with the provided PAN number.
 
 #### _get_captcha_and_cookie Method
 ```python
@@ -66,6 +65,13 @@ if __name__ == '__main__':
         logger.error(f"An error occurred: {e}")
 ```
 Replace 111111111 with the actual PAN number you want to search for.
+
+## Tests
+The tests replace every request with a mock, so nothing is sent to the IRD.
+
+```shell
+python -m unittest test_ird.py
+```
 
 ## Error Handling
 - The script handles HTTP request errors and logs appropriate messages.

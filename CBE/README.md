@@ -5,10 +5,26 @@ An online exam site in Django. Users register and log in, keep a profile with a 
 ## Run it
 
 ```bash
-pip install django pillow
+pip install -r requirements.txt
 python manage.py migrate
 python manage.py createsuperuser
 python manage.py runserver
 ```
 
-Add questions and exams in the admin at `/admin/`. Set `DJANGO_SECRET_KEY` before running it anywhere but your own machine.
+Add questions and exams in the admin at `/admin/`.
+
+## Settings
+
+The defaults are for your own machine only. Anywhere else, set these environment variables:
+
+| Variable | Value |
+| --- | --- |
+| `DJANGO_DEBUG` | `0` |
+| `DJANGO_SECRET_KEY` | A long random string |
+| `DJANGO_ALLOWED_HOSTS` | The site's host names, separated by commas |
+
+## Test
+
+```bash
+python manage.py test
+```

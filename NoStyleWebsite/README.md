@@ -5,10 +5,26 @@ A Django site with no CSS: a list of posts on the home page and a page for each 
 ## Run it
 
 ```bash
-pip install django
+pip install -r requirements.txt
 python manage.py migrate
 python manage.py createsuperuser
 python manage.py runserver
 ```
 
-Add posts in the admin at `/admin/`. Set `DJANGO_SECRET_KEY` before running it anywhere but your own machine.
+Add posts in the admin at `/admin/`.
+
+## Settings
+
+The defaults are for your own machine only. Anywhere else, set these environment variables:
+
+| Variable | Value |
+| --- | --- |
+| `DJANGO_DEBUG` | `0` |
+| `DJANGO_SECRET_KEY` | A long random string |
+| `DJANGO_ALLOWED_HOSTS` | The site's host names, separated by commas |
+
+## Test
+
+```bash
+python manage.py test
+```
